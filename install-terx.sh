@@ -2,7 +2,7 @@
 set -euo pipefail
 umask 077
 
-readonly version=0.6.4
+readonly version=0.6.7
 readonly fingerprint=a0375657bac805be1d9867ed92b30aacab2794b6e7dd6dcb62406671c74b792f
 readonly repo=iterentev69/terx-node
 
@@ -24,8 +24,8 @@ $update || [[ $origin =~ ^https://[a-zA-Z0-9.-]+(:[0-9]+)?$ ]] || {
 }
 
 case "$(uname -m)" in
-  x86_64) arch=amd64; expected=7e3a5ea73f1f1c06a03b8eef84f33c89d5f8847b91692b998276cec0ea4d1621 ;;
-  aarch64) arch=arm64; expected=1f1cd2c72d1bc73f24594070ee108fe047414cec506d30907eadfeeeaf9e87b4 ;;
+  x86_64) arch=amd64; expected=c79dcd0a9ea4081d7abf89da1fc072641284fe2b45dce7d60ac66b6470f0d5e1 ;;
+  aarch64) arch=arm64; expected=a8d7aebab6fa4d85bed5ae305b7d28c57766caa5226d322a15d9576842c01ebe ;;
   *) echo 'Unsupported CPU architecture' >&2; exit 1 ;;
 esac
 elevate=()
@@ -74,11 +74,22 @@ if [[ -t 0 ]]; then
   done
 fi
 
+mode=()
+if [[ -t 0 && $cores != skip ]]; then
+  read -r -p 'Разрешить Panel Managed для выбранных ядер (TCP/UDP 443–65535)? [y/N]: ' consent
+  if [[ $consent == y || $consent == Y ]]; then
+    read -r -p 'Абсолютный путь к локальному TLS-сертификату: ' certificate
+    read -r -p 'Абсолютный путь к локальному закрытому ключу TLS: ' key
+    [[ $certificate == /* && $key == /* ]] || { echo 'Требуются абсолютные пути' >&2; exit 2; }
+    mode=(panel-managed "$certificate" "$key")
+  fi
+fi
+
 read -r -s -p 'Одноразовый токен ноды: ' token
 printf '\n'
 [[ $token =~ ^[0-9a-f]{64}$ ]] || { echo 'Некорректный токен ноды' >&2; exit 1; }
 printf '%s\n' "$token" | "${elevate[@]}" bash "$work/$package/install.sh" managed-node \
-  "$work/$manifest" "$work/release.pub" "$fingerprint" "$origin" "$cores"
+  "$work/$manifest" "$work/release.pub" "$fingerprint" "$origin" "$cores" "${mode[@]}"
 unset token
 if [[ -t 0 ]]; then
   if ! "${elevate[@]}" /opt/terx/node/terx-node firewall-http01; then
