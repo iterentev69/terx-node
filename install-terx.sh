@@ -2,7 +2,7 @@
 set -euo pipefail
 umask 077
 
-readonly version=0.6.10
+readonly version=0.6.11
 readonly fingerprint=a0375657bac805be1d9867ed92b30aacab2794b6e7dd6dcb62406671c74b792f
 readonly repo=iterentev69/terx-node
 
@@ -24,8 +24,8 @@ $update || [[ $origin =~ ^https://[a-zA-Z0-9.-]+(:[0-9]+)?$ ]] || {
 }
 
 case "$(uname -m)" in
-  x86_64) arch=amd64; expected=7f5e4807fce864aaa5f6a66400e9d16a709aff320f24e851e81480fc3282b137 ;;
-  aarch64) arch=arm64; expected=a197b3397ddbbdef1a33a993778e253d38457f3b3b95d2b212c0cb2d6bfd468e ;;
+  x86_64) arch=amd64; expected=9d009fd63349c1467e3739b168fb5e89e7886fcd02f0f1993e437399062bdfce ;;
+  aarch64) arch=arm64; expected=fe63ccfb9b5726044d0de00c4e2eddf047abde45551c7eef55b86840812d0438 ;;
   *) echo 'Unsupported CPU architecture' >&2; exit 1 ;;
 esac
 elevate=()
@@ -78,10 +78,22 @@ mode=()
 if [[ -t 0 && $cores != skip ]]; then
   read -r -p 'Разрешить Panel Managed для выбранных ядер (TCP/UDP 443–65535)? [y/N]: ' consent
   if [[ $consent == y || $consent == Y ]]; then
-    read -r -p 'Абсолютный путь к локальному TLS-сертификату: ' certificate
-    read -r -p 'Абсолютный путь к локальному закрытому ключу TLS: ' key
-    [[ $certificate == /* && $key == /* ]] || { echo 'Требуются абсолютные пути' >&2; exit 2; }
-    mode=(panel-managed "$certificate" "$key")
+    while true; do
+      read -r -p 'Сертификат: Panel Managed Certificate [Enter], 1 — Local ACME, 2 — Existing Certificate: ' choice
+      case "$choice" in
+        '') source=panel; break ;;
+        1) source=local-acme; break ;;
+        2) source=existing; break ;;
+        *) printf '%s\n' 'Нажмите Enter или введите 1 или 2.' >&2 ;;
+      esac
+    done
+    read -r -p 'Общий TLS-домен ноды (например node.example.org): ' tls_domain
+    mode=(panel-managed "$source" "${tls_domain,,}")
+    if [[ $source == existing ]]; then
+      read -r -p 'Абсолютный путь к локальному TLS-сертификату: ' certificate
+      read -r -p 'Абсолютный путь к локальному закрытому ключу TLS: ' key
+      mode+=("$certificate" "$key")
+    fi
   fi
 fi
 
@@ -91,7 +103,7 @@ printf '\n'
 printf '%s\n' "$token" | "${elevate[@]}" bash "$work/$package/install.sh" managed-node \
   "$work/$manifest" "$work/release.pub" "$fingerprint" "$origin" "$cores" "${mode[@]}"
 unset token
-if [[ -t 0 ]]; then
+if [[ -t 0 && ${mode[1]:-local-acme} == local-acme && $cores != skip ]]; then
   if ! "${elevate[@]}" /opt/terx/node/terx-node firewall-http01; then
     printf '%s\n' 'Node зарегистрирован. Не удалось добавить правило HTTP-01. Повторите sudo /opt/terx/node/terx-node firewall-http01.' >&2
   fi
