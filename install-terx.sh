@@ -2,7 +2,7 @@
 set -euo pipefail
 umask 077
 
-readonly version=0.6.7
+readonly version=0.6.9
 readonly fingerprint=a0375657bac805be1d9867ed92b30aacab2794b6e7dd6dcb62406671c74b792f
 readonly repo=iterentev69/terx-node
 
@@ -24,8 +24,8 @@ $update || [[ $origin =~ ^https://[a-zA-Z0-9.-]+(:[0-9]+)?$ ]] || {
 }
 
 case "$(uname -m)" in
-  x86_64) arch=amd64; expected=c79dcd0a9ea4081d7abf89da1fc072641284fe2b45dce7d60ac66b6470f0d5e1 ;;
-  aarch64) arch=arm64; expected=a8d7aebab6fa4d85bed5ae305b7d28c57766caa5226d322a15d9576842c01ebe ;;
+  x86_64) arch=amd64; expected=525709375d7dcae0399c66c29d8ec5392282014b1a85c5b3c92a26b62fc99c2f ;;
+  aarch64) arch=arm64; expected=7a6575aecbf884bb73b31358fe94ffe03df17e3bed772130c2222621ad730971 ;;
   *) echo 'Unsupported CPU architecture' >&2; exit 1 ;;
 esac
 elevate=()
