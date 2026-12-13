@@ -2,7 +2,7 @@
 set -euo pipefail
 umask 077
 
-readonly version=0.7.0
+readonly version=0.7.1
 readonly fingerprint=a0375657bac805be1d9867ed92b30aacab2794b6e7dd6dcb62406671c74b792f
 readonly repo=iterentev69/terx-node
 
@@ -15,8 +15,8 @@ fi
 
 update=false
 case "$1" in
-  -h|--help) printf 'Usage: %s [--install [HTTPS_ORIGIN TLS_DOMAIN] | --update]\n' "${0##*/}"; exit 0 ;;
-  --update) [[ $# -eq 1 ]] || exit 2; update=true; shift ;;
+  -h|--help) printf 'Usage: %s [--install [HTTPS_ORIGIN TLS_DOMAIN] | --update [HTTPS_ORIGIN]]\n' "${0##*/}"; exit 0 ;;
+  --update) [[ $# -le 2 ]] || exit 2; update=true; shift ;;
   --install) shift ;;
   https://*) ;;
   *) exit 2 ;;
@@ -28,9 +28,9 @@ if ! $update && [[ -z $origin ]]; then
   read -r -p 'Домен регистрации Node API (например api.example.org): ' domain
   origin=https://${domain#https://}
 fi
-$update || [[ $origin =~ ^https://[a-zA-Z0-9.-]+(:[0-9]+)?$ ]] || {
+if [[ -n $origin && ! $origin =~ ^https://[a-zA-Z0-9.-]+(:[0-9]+)?$ ]]; then
   echo 'Некорректный адрес регистрации Node API' >&2; exit 2;
-}
+fi
 if ! $update; then
   if [[ -z $tls_domain ]]; then
     read -r -p 'TLS-домен ноды, указанный в Panel: ' tls_domain
@@ -42,8 +42,8 @@ if ! $update; then
 fi
 
 case "$(uname -m)" in
-  x86_64) arch=amd64; expected=696cd7af9f8083ae882e8551cd7dd5febb158077f807a5a8b36c8cae8e374ac7 ;;
-  aarch64) arch=arm64; expected=d2c5f2a2db7d5fc45fa05405abadb45c3787fff91202741a5a0b7037d0ab6167 ;;
+  x86_64) arch=amd64; expected=49a7a932760628cac52a24af76dcadddf1f6e7f5aacbf15c8772f4c9c5b0e2b7 ;;
+  aarch64) arch=arm64; expected=88dfab0a7e8ab57003e9fba1061e43aacfc0bfa77063f28c59cdeed26c774999 ;;
   *) echo 'Unsupported CPU architecture' >&2; exit 1 ;;
 esac
 elevate=()
@@ -71,8 +71,9 @@ if $update; then
   status=$("${elevate[@]}" /opt/terx/node/terx-node release-check \
     -manifest "$work/$manifest" -binary "$work/$package/terx-node")
   [[ $status == candidate || $status == current ]] || { echo 'Node release preflight did not approve this package.' >&2; exit 1; }
-  "${elevate[@]}" bash "$work/$package/install.sh" update-node \
-    "$work/$manifest" "$work/release.pub" "$fingerprint" reserved
+  args=(update-node "$work/$manifest" "$work/release.pub" "$fingerprint" reserved)
+  if [[ -n $origin ]]; then args+=("$origin"); fi
+  "${elevate[@]}" bash "$work/$package/install.sh" "${args[@]}"
   exit
 fi
 if systemctl is-active --quiet terx-agent.service || [[ -e /var/lib/terx/core-operations/.installed ]]; then
