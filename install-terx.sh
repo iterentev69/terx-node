@@ -2,7 +2,7 @@
 set -euo pipefail
 umask 077
 
-readonly version=0.6.13
+readonly version=0.6.14
 readonly fingerprint=a0375657bac805be1d9867ed92b30aacab2794b6e7dd6dcb62406671c74b792f
 readonly repo=iterentev69/terx-node
 
@@ -24,8 +24,8 @@ $update || [[ $origin =~ ^https://[a-zA-Z0-9.-]+(:[0-9]+)?$ ]] || {
 }
 
 case "$(uname -m)" in
-  x86_64) arch=amd64; expected=613419cf225d26ff2171ca13a20daeb195858dcb7e3971036ab25e050bcbe8fb ;;
-  aarch64) arch=arm64; expected=46c0ac9f4c5a8aba9e08daec953483915e8b4784c04e6b25964680e7d089426f ;;
+  x86_64) arch=amd64; expected=758ec233597071a60896e5c3c08da4cc3758d83471bae74919a85858d2013359 ;;
+  aarch64) arch=arm64; expected=9974395470c802eec7ef57507b8e08da09c66562b5803f322e789d19c07d7c95 ;;
   *) echo 'Unsupported CPU architecture' >&2; exit 1 ;;
 esac
 elevate=()
@@ -52,8 +52,7 @@ done
 if $update; then
   status=$("${elevate[@]}" /opt/terx/node/terx-node release-check \
     -manifest "$work/$manifest" -binary "$work/$package/terx-node")
-  if [[ $status == current ]]; then printf '%s\n' 'TerX Node already uses this release.'; exit; fi
-  [[ $status == candidate ]] || { echo 'Node release preflight did not approve this package.' >&2; exit 1; }
+  [[ $status == candidate || $status == current ]] || { echo 'Node release preflight did not approve this package.' >&2; exit 1; }
   "${elevate[@]}" bash "$work/$package/install.sh" update-node \
     "$work/$manifest" "$work/release.pub" "$fingerprint" reserved
   exit
