@@ -2,30 +2,48 @@
 set -euo pipefail
 umask 077
 
-readonly version=0.6.14
+readonly version=0.7.0
 readonly fingerprint=a0375657bac805be1d9867ed92b30aacab2794b6e7dd6dcb62406671c74b792f
 readonly repo=iterentev69/terx-node
 
-case "${1:-}" in
-  -h|--help) printf 'Usage: %s [https://api.example.org | --update]\n' "${0##*/}"; exit 0 ;;
-esac
-[[ $# -le 1 ]] || exit 2
+if [[ $# -eq 0 ]]; then
+  [[ -t 0 ]] || { echo 'Запустите установщик в интерактивном SSH-сеансе.' >&2; exit 2; }
+  printf '1 — установить Node\n2 — обновить Node\n'
+  read -r -p 'Выберите действие [1/2]: ' choice
+  case "$choice" in 1) set -- --install ;; 2) set -- --update ;; *) exit 2 ;; esac
+fi
+
 update=false
-if [[ ${1:-} == --update ]]; then
-  update=true
-elif [[ $# -eq 1 ]]; then
-  origin=$1
-else
+case "$1" in
+  -h|--help) printf 'Usage: %s [--install [HTTPS_ORIGIN TLS_DOMAIN] | --update]\n' "${0##*/}"; exit 0 ;;
+  --update) [[ $# -eq 1 ]] || exit 2; update=true; shift ;;
+  --install) shift ;;
+  https://*) ;;
+  *) exit 2 ;;
+esac
+[[ $# -le 2 ]] || exit 2
+origin=${1:-}
+tls_domain=${2:-}
+if ! $update && [[ -z $origin ]]; then
   read -r -p 'Домен регистрации Node API (например api.example.org): ' domain
   origin=https://${domain#https://}
 fi
 $update || [[ $origin =~ ^https://[a-zA-Z0-9.-]+(:[0-9]+)?$ ]] || {
   echo 'Некорректный адрес регистрации Node API' >&2; exit 2;
 }
+if ! $update; then
+  if [[ -z $tls_domain ]]; then
+    read -r -p 'TLS-домен ноды, указанный в Panel: ' tls_domain
+  fi
+  tls_domain=${tls_domain,,}
+  label='[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?'
+  [[ ${#tls_domain} -le 253 && $tls_domain =~ ^($label\.)+[a-z]([a-z0-9-]{0,61}[a-z0-9])?$ ]] ||
+    { echo 'Укажите DNS-имя для TLS.' >&2; exit 2; }
+fi
 
 case "$(uname -m)" in
-  x86_64) arch=amd64; expected=758ec233597071a60896e5c3c08da4cc3758d83471bae74919a85858d2013359 ;;
-  aarch64) arch=arm64; expected=9974395470c802eec7ef57507b8e08da09c66562b5803f322e789d19c07d7c95 ;;
+  x86_64) arch=amd64; expected=696cd7af9f8083ae882e8551cd7dd5febb158077f807a5a8b36c8cae8e374ac7 ;;
+  aarch64) arch=arm64; expected=d2c5f2a2db7d5fc45fa05405abadb45c3787fff91202741a5a0b7037d0ab6167 ;;
   *) echo 'Unsupported CPU architecture' >&2; exit 1 ;;
 esac
 elevate=()
@@ -57,54 +75,19 @@ if $update; then
     "$work/$manifest" "$work/release.pub" "$fingerprint" reserved
   exit
 fi
-if [[ -x /opt/terx/node/terx-node ]]; then echo 'Node is installed. Use --update.' >&2; exit 1; fi
-
-cores=skip
-if [[ -t 0 ]]; then
-  while true; do
-    read -r -p 'Установить ядра: оба [Enter], 1 — Xray, 2 — sing-box, 0 — пропустить: ' choice
-    case "$choice" in
-      '') cores=both; break ;;
-      1) cores=xray; break ;;
-      2) cores=sing-box; break ;;
-      0) break ;;
-      *) printf '%s\n' 'Нажмите Enter или введите 1, 2 или 0.' >&2 ;;
-    esac
-  done
+if systemctl is-active --quiet terx-agent.service || [[ -e /var/lib/terx/core-operations/.installed ]]; then
+  echo 'Node уже установлена. Выберите обновление.' >&2
+  exit 1
+fi
+if [[ -f /var/lib/terx/node/agent-config.json && ! -d /var/lib/terx/core-operations ]]; then
+  echo 'Обнаружена прежняя установка Node. Для нового режима используйте чистую VPS.' >&2
+  exit 1
 fi
 
-mode=()
-if [[ -t 0 && $cores != skip ]]; then
-  read -r -p 'Разрешить Panel Managed для выбранных ядер (TCP/UDP 443–65535)? [y/N]: ' consent
-  if [[ $consent == y || $consent == Y ]]; then
-    while true; do
-      read -r -p 'Сертификат: Panel Managed Certificate [Enter], 1 — Local ACME, 2 — Existing Certificate: ' choice
-      case "$choice" in
-        '') source=panel; break ;;
-        1) source=local-acme; break ;;
-        2) source=existing; break ;;
-        *) printf '%s\n' 'Нажмите Enter или введите 1 или 2.' >&2 ;;
-      esac
-    done
-    read -r -p 'Общий TLS-домен ноды (например node.example.org): ' tls_domain
-    mode=(panel-managed "$source" "${tls_domain,,}")
-    if [[ $source == existing ]]; then
-      read -r -p 'Абсолютный путь к локальному TLS-сертификату: ' certificate
-      read -r -p 'Абсолютный путь к локальному закрытому ключу TLS: ' key
-      mode+=("$certificate" "$key")
-    fi
-  fi
-fi
-
+printf '%s\n' 'Токен подключит VPS к Panel и разрешит управление Xray и sing-box, TLS и клиентскими TCP/UDP-портами 443–65535.'
 read -r -s -p 'Одноразовый токен ноды: ' token
 printf '\n'
 [[ $token =~ ^[0-9a-f]{64}$ ]] || { echo 'Некорректный токен ноды' >&2; exit 1; }
 printf '%s\n' "$token" | "${elevate[@]}" bash "$work/$package/install.sh" managed-node \
-  "$work/$manifest" "$work/release.pub" "$fingerprint" "$origin" "$cores" "${mode[@]}"
+  "$work/$manifest" "$work/release.pub" "$fingerprint" "$origin" skip panel-managed panel "$tls_domain"
 unset token
-if [[ -t 0 && ${mode[1]:-local-acme} == local-acme && $cores != skip ]]; then
-  if ! "${elevate[@]}" /opt/terx/node/terx-node firewall-http01; then
-    printf '%s\n' 'Node зарегистрирован. Не удалось добавить правило HTTP-01. Повторите sudo /opt/terx/node/terx-node firewall-http01.' >&2
-  fi
-fi
-printf '%s\n' 'После применения профиля проверьте клиентский порт командой sudo /opt/terx/node/terx-node firewall-open.'
